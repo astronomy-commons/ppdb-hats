@@ -1,5 +1,5 @@
 [project]
-name = "ppdb_hats"
+name = "ppdb-hats"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 readme = "README.md"
@@ -28,7 +28,7 @@ ppdb_hats_daily = "ppdb_hats.daily.run:main"
 ppdb_hats_weekly = "ppdb_hats.weekly.run:main"
 
 [project.urls]
-"Source Code" = "https://github.com/astronomy-commons/ppdb_hats"
+"Source Code" = "https://github.com/astronomy-commons/ppdb-hats"
 
 # On a mac, install optional dependencies with `pip install '.[dev]'` (include the single quotes)
 [project.optional-dependencies]

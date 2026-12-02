@@ -1,6 +1,6 @@
-# PPDB_HATS
+# ppdb-hats
 
-PPDB_HATS is a set of Python pipeline tools for "hatsifying" difference imaging catalog data from Rubin Prompt Processing (PPDB).
+ppdb-hats is a set of Python pipeline tools for "hatsifying" difference imaging catalog data from Rubin Prompt Processing (PPDB).
 
 ```text
 src/ppdb_hats/

@@ -14,10 +14,10 @@ sys.path.insert(0, os.path.abspath("../src/"))
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
-project = "ppdb_hats"
+project = "ppdb-hats"
 copyright = "2025, LINCC Frameworks"
 author = "LINCC Frameworks"
-release = version("ppdb_hats")
+release = version("ppdb-hats")
 # for example take major/minor
 version = ".".join(release.split(".")[:2])
 
