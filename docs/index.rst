@@ -1,9 +1,9 @@
 
-.. ppdb_hats documentation main file.
+.. ppdb-hats documentation main file.
    You can adapt this file completely to your liking, but it should at least
    contain the root `toctree` directive.
 
-Welcome to ppdb_hats's documentation!
+Welcome to ppdb-hats's documentation!
 ========================================================================================
 
 Pipeline tools to ingest Rubin PPDB into HATS.

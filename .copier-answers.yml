@@ -16,7 +16,7 @@ mypy_type_checking: none
 package_name: ppdb_hats
 project_description: Pipeline tools to ingest Rubin PPDB into HATS.
 project_license: BSD
-project_name: ppdb_hats
+project_name: ppdb-hats
 project_organization: astronomy-commons
 python_versions:
 - '3.11'
