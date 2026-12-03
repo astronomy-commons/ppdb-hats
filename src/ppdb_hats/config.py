@@ -4,7 +4,8 @@ This module declares dataclasses that hold configuration used by the
 PPDB pipelines (Dask, filesystem paths and import settings).
 """
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -38,10 +39,16 @@ class PathConfig:
         Root directory containing raw LSST PPDB files.
     commissioning_dir : pathlib.Path
         Base directory for LSDB commissioning / HATS collections.
+    tmp_dir : pathlib.Path or None
+        Where each run makes its temporary directory, which is also Dask's
+        local directory for worker spill. Defaults to ``$LSCRATCH`` (node-local
+        scratch on S3DF batch nodes) when it's set, else the system default
+        (usually ``/tmp``, which can be small).
     """
 
     ppdb_lsst_dir: Path = Path("/sdf/scratch/rubin/ppdb/data/ppdb_lsstcam")
     ppdb_hats_dir: Path = Path("/sdf/data/rubin/shared/lsdb_commissioning/ppdb")
+    tmp_dir: Path | None = field(default_factory=lambda: os.environ.get("LSCRATCH") or None)
 
     @property
     def dia_object_collection_dir(self) -> Path:
@@ -59,6 +66,8 @@ class PathConfig:
             self.ppdb_lsst_dir = Path(self.ppdb_lsst_dir)
         if isinstance(self.ppdb_hats_dir, str):
             self.ppdb_hats_dir = Path(self.ppdb_hats_dir)
+        if isinstance(self.tmp_dir, str):
+            self.tmp_dir = Path(self.tmp_dir)
 
 
 @dataclass

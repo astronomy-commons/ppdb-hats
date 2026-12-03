@@ -3,6 +3,9 @@
 This module provides an abstract ``Pipeline`` base class that handles
 common orchestration tasks such as creating a Dask client, managing a
 temporary directory, and invoking the pipeline-specific ``run`` method.
+
+Updated to match ``alert_archive/pipeline.py`` in alert-archive
+(https://github.com/lincc-frameworks/alert-archive, commit 68e0d6a).
 """
 
 import logging
@@ -29,7 +32,7 @@ class Pipeline(ABC):
         Top-level pipeline configuration instance used by the pipeline.
     """
 
-    def __init__(self, config: PipelineConfig = None):
+    def __init__(self, config: PipelineConfig | None = None):
         """Initialize pipeline with configuration.
 
         Parameters
@@ -43,18 +46,24 @@ class Pipeline(ABC):
     def execute(self, *args, **kwargs):
         """Execute the pipeline with a Dask client and temporary directory.
 
-        The method creates a temporary directory and a Dask client and
-        then delegates to :meth:`run`.
+        The method creates a temporary directory (under
+        ``config.paths.tmp_dir``) and a Dask client and then delegates to
+        :meth:`run`.
 
         Parameters
         ----------
         *args, **kwargs
             Passed through to :meth:`run` implemented by subclasses.
+
+        Returns
+        -------
+        object
+            Whatever :meth:`run` returns.
         """
         self._configure_logging()
         logger.info("Starting pipeline...")
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            self._run_with_client(Path(tmp_dir), *args, **kwargs)
+        with tempfile.TemporaryDirectory(dir=self.config.paths.tmp_dir) as tmp_dir:
+            return self._run_with_client(Path(tmp_dir), *args, **kwargs)
 
     def _configure_logging(self):
         """Configure logging for the pipeline.
@@ -93,7 +102,7 @@ class Pipeline(ABC):
         ) as client:
             logger.info("Tmp dir: %s", tmp_dir)
             logger.info("Dask client: %s", client)
-            self.run(client, tmp_dir, *args, **kwargs)
+            return self.run(client, tmp_dir, *args, **kwargs)
 
     @abstractmethod
     def run(self, client: Client, tmp_dir: Path, *args, **kwargs):
