@@ -33,22 +33,50 @@ class DaskConfig:
 class PathConfig:
     """Filesystem path configuration for PPDB.
 
+    The new pipeline keeps everything under one root::
+
+        ppdb_v2/
+        ├── landing/       parquet batches waiting to be ingested
+        ├── state/         ingested log, schema-change flag, lock
+        └── collections/   HATS collections; the daily runs write to the current version
+
+    ``ppdb_lsst_dir`` and ``ppdb_hats_dir`` belong to the legacy pipeline and
+    are removed once the new daily run and aggregation replace it.
+
     Attributes
     ----------
-    ppdb_lsst_dir : pathlib.Path
-        Root directory containing raw LSST PPDB files.
-    commissioning_dir : pathlib.Path
-        Base directory for LSDB commissioning / HATS collections.
+    root : pathlib.Path
+        Root directory of the new pipeline's data.
     tmp_dir : pathlib.Path or None
         Where each run makes its temporary directory, which is also Dask's
         local directory for worker spill. Defaults to ``$LSCRATCH`` (node-local
         scratch on S3DF batch nodes) when it's set, else the system default
         (usually ``/tmp``, which can be small).
+    ppdb_lsst_dir : pathlib.Path
+        Legacy: root directory containing raw LSST PPDB files.
+    ppdb_hats_dir : pathlib.Path
+        Legacy: base directory of the legacy HATS collections.
     """
 
+    root: Path = Path("/sdf/data/rubin/shared/lsdb_commissioning/ppdb_v2")
+    tmp_dir: Path | None = field(default_factory=lambda: os.environ.get("LSCRATCH") or None)
     ppdb_lsst_dir: Path = Path("/sdf/scratch/rubin/ppdb/data/ppdb_lsstcam")
     ppdb_hats_dir: Path = Path("/sdf/data/rubin/shared/lsdb_commissioning/ppdb")
-    tmp_dir: Path | None = field(default_factory=lambda: os.environ.get("LSCRATCH") or None)
+
+    @property
+    def landing_dir(self) -> Path:
+        """Directory the daily run reads new parquet batches from."""
+        return self.root / "landing"
+
+    @property
+    def state_dir(self) -> Path:
+        """Directory holding the pipeline state, outside the catalogs."""
+        return self.root / "state"
+
+    @property
+    def collections_dir(self) -> Path:
+        """Directory holding the served HATS collections and their versions."""
+        return self.root / "collections"
 
     @property
     def dia_object_collection_dir(self) -> Path:
@@ -62,6 +90,8 @@ class PathConfig:
 
     def __post_init__(self):
         """Ensure paths are Path objects"""
+        if isinstance(self.root, str):
+            self.root = Path(self.root)
         if isinstance(self.ppdb_lsst_dir, str):
             self.ppdb_lsst_dir = Path(self.ppdb_lsst_dir)
         if isinstance(self.ppdb_hats_dir, str):
