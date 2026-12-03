@@ -2,6 +2,9 @@
 
 This module declares dataclasses that hold configuration used by the
 PPDB pipelines (Dask, filesystem paths and import settings).
+
+Parts follow ``alert_archive/config.py`` in alert-archive
+(https://github.com/lincc-frameworks/alert-archive, commit 68e0d6a).
 """
 
 import os
