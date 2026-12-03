@@ -185,16 +185,22 @@ class PipelineConfig:
 def get_default_config(**kwargs) -> PipelineConfig:
     """Return a :class:`PipelineConfig` filled with sensible defaults.
 
+    Parameters
+    ----------
+    **kwargs
+        Overrides for :class:`PipelineConfig` fields, e.g.
+        ``paths=PathConfig(root=tmp_dir)``.
+
     Returns
     -------
     PipelineConfig
         Default configuration instance with Dask, path, import, and
         post-processing settings initialized.
     """
-    return PipelineConfig(
-        dask=DaskConfig(),
-        paths=PathConfig(),
-        import_config=ImportConfig(),
-        postprocess_config=PostProcessConfig(),
-        **kwargs,
-    )
+    defaults = {
+        "dask": DaskConfig(),
+        "paths": PathConfig(),
+        "import_config": ImportConfig(),
+        "postprocess_config": PostProcessConfig(),
+    }
+    return PipelineConfig(**(defaults | kwargs))
