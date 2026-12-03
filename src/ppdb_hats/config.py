@@ -123,7 +123,7 @@ class ImportConfig:
     file_reader: str = "parquet"
     ra_column: str = "ra"
     dec_column: str = "dec"
-    byte_pixel_threshold: int = 1 << 30  # 1 GiB
+    byte_pixel_threshold: int = 1 << 30  # 1 GiB; not alert-archive's row count, as PPDB rows are much wider
     resume: bool = False
     simple_progress_bar: bool = True
 
