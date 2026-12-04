@@ -61,7 +61,7 @@ Or from the terminal via console scripts (`ppdb_hats_daily` and `ppdb_hats_weekl
 ppdb_hats_daily
 ```
 
-You can find a demo in our documentation [here](./docs/pre_executed/demo.ipynb).
+You can find a demo of the legacy pipeline in our documentation [here](./docs/pre_executed/legacy/demo.ipynb).
 
 **Note:** The package is Rubin-specific and requires access to the PPDB data which is only available at USDF.
 
