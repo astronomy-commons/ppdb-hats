@@ -15,7 +15,7 @@ def make_run(run_id, labels=(), skipped=None, **kwargs):
 
 def make_written_run(run_id, labels=()):
     """A run that wrote files, named ``<run_id>.parquet``."""
-    return make_run(run_id, labels, num_rows={"DiaSource": 1})
+    return make_run(run_id, labels, num_rows={"dia_source": 1})
 
 
 def test_new_run_id_is_utc_timestamp():
@@ -33,15 +33,15 @@ def test_new_run_id_date_only_is_utc_date():
 
 def test_file_name_derived_from_run_id():
     """A run's files are named by its run ID; a run that wrote nothing has no file name."""
-    assert make_run("20261027T031500Z", num_rows={"DiaSource": 5}).file_name == "20261027T031500Z.parquet"
+    assert make_run("20261027T031500Z", num_rows={"dia_source": 5}).file_name == "20261027T031500Z.parquet"
     assert make_run("20261027T031500Z").file_name is None
-    assert "file_name" not in make_run("r1", num_rows={"DiaSource": 5}).to_json()
+    assert "file_name" not in make_run("r1", num_rows={"dia_source": 5}).to_json()
 
 
 def test_file_name_ignores_empty_tables():
     """A run that wrote rows to any table has files; zero counts for every table means none."""
-    assert make_run("r1", num_rows={"DiaObject": 0, "DiaSource": 3}).file_name == "r1.parquet"
-    assert make_run("r1", num_rows={"DiaObject": 0, "DiaSource": 0}).file_name is None
+    assert make_run("r1", num_rows={"dia_object": 0, "dia_source": 3}).file_name == "r1.parquet"
+    assert make_run("r1", num_rows={"dia_object": 0, "dia_source": 0}).file_name is None
 
 
 def test_run_record_round_trips():
@@ -49,7 +49,7 @@ def test_run_record_round_trips():
     record = make_run(
         "r1",
         labels=["20261201", "20261202"],
-        num_rows={"DiaObject": 4, "DiaSource": 9},
+        num_rows={"dia_object": 4, "dia_source": 9},
         skipped={"20261203": "missing manifest"},
     )
     assert RunRecord.from_json(record.to_json()) == record
@@ -57,14 +57,14 @@ def test_run_record_round_trips():
 
 def test_run_record_accepts_numpy_counts():
     """Counts from numpy (e.g. pandas len or sums) become plain ints, so the record can be written."""
-    record = make_run("r1", num_rows={"DiaSource": np.int64(5)})
-    assert RunRecord.from_json(record.to_json()) == make_run("r1", num_rows={"DiaSource": 5})
+    record = make_run("r1", num_rows={"dia_source": np.int64(5)})
+    assert RunRecord.from_json(record.to_json()) == make_run("r1", num_rows={"dia_source": 5})
 
 
 def test_run_record_rejects_float_counts():
     """A float count is a bug upstream, so it fails rather than being truncated."""
     with pytest.raises(TypeError):
-        make_run("r1", num_rows={"DiaSource": 4.5})
+        make_run("r1", num_rows={"dia_source": 4.5})
 
 
 def test_empty_state(tmp_path):
@@ -186,7 +186,7 @@ def test_reingest_refuses_consolidated_runs(tmp_path):
     catalog = tmp_path / "catalog"
     consolidated = write_catalog_files(catalog, "Npix=10.parquet", [(1, 10)])
     r2_files = write_catalog_files(catalog, "r2.parquet", [(1, 10)])
-    state.append_run(make_run("r1", ["a"], num_rows={"DiaSource": 1}, consolidated=True))
+    state.append_run(make_run("r1", ["a"], num_rows={"dia_source": 1}, consolidated=True))
     state.append_run(make_written_run("r2", ["b"]))
 
     with pytest.raises(ValueError, match="r1"):
@@ -199,7 +199,7 @@ def test_reingest_refuses_consolidated_runs(tmp_path):
 def test_mark_consolidated(tmp_path):
     """Marked runs become consolidated in the log; the others and the run order are unchanged."""
     state = PipelineState(tmp_path / "state")
-    state.append_run(make_run("r1", ["a"], num_rows={"DiaSource": 1}, consolidated=True))
+    state.append_run(make_run("r1", ["a"], num_rows={"dia_source": 1}, consolidated=True))
     state.append_run(make_written_run("r2", ["b"]))
     state.append_run(make_written_run("r3", ["c"]))
 

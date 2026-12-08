@@ -48,7 +48,7 @@ class RunRecord:
     labels: list[str] = field(default_factory=list)
     """Labels of the landing batches (``landing/<label>/``) ingested by this run."""
     num_rows: dict[str, int] = field(default_factory=dict)
-    """Number of rows written per PPDB table, e.g. ``{"DiaSource": 1200}``."""
+    """Number of rows written per catalog, e.g. ``{"dia_source": 1200}``."""
     skipped: dict[str, str] = field(default_factory=dict)
     """Landing labels that failed, with their error. They aren't ingested, so the next run retries them."""
     consolidated: bool = False
@@ -67,7 +67,7 @@ class RunRecord:
     def __post_init__(self):
         # Counts often come from pyarrow or pandas as numpy ints, which json can't write.
         # operator.index turns them into plain ints, and raises on floats rather than truncating.
-        self.num_rows = {table: operator.index(n) for table, n in self.num_rows.items()}
+        self.num_rows = {catalog: operator.index(n) for catalog, n in self.num_rows.items()}
 
     def to_json(self) -> str:
         """Serialize as one JSON line."""
