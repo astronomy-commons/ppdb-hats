@@ -164,7 +164,7 @@ class PipelineState:
 
         Not implemented yet. This can't be a direct port of alert-archive's
         version, which had one catalog, since a run here writes to several catalogs
-        (dia_object, dia_source, dia_forcedSource), and they can theoretically get
+        (dia_object, dia_source, dia_forced_source), and they can theoretically get
         out of step, e.g. if the aggregation merges one catalog's files and stops
         before the next. Checking for the run's files across the whole
         collection would then delete the unmerged ones and re-ingest rows
@@ -351,8 +351,7 @@ class PipelineState:
             except OSError:
                 held_by = "a job that just released it"
             raise LockHeldError(
-                f"{self.lock_path} is held by {held_by}. "
-                "If that job is no longer running, delete the file."
+                f"{self.lock_path} is held by {held_by}. If that job is no longer running, delete the file."
             ) from None
         try:
             # Inside the try, so a failed write (e.g. disk full) doesn't leave an empty lock behind.
