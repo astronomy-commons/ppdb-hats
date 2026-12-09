@@ -84,6 +84,19 @@ def test_daily_summary_reports_problems():
     assert "20261201 (failing since t1): corrupt footer" in body
 
 
+def test_daily_summary_schema_change_says_what_was_ingested():
+    """A schema change only says nothing was ingested when the run ingested no labels."""
+    change = {"20261202": {"schema_version": "9.0.0"}}
+    empty = RunRecord(run_id="r1", started="t1")
+    _, body = daily_summary(empty, schema_change=change)
+    assert "Nothing was ingested." in body
+
+    partial = RunRecord(run_id="r2", started="t2", labels=["20261201"], num_rows={"dia_source": 100})
+    _, body = daily_summary(partial, schema_change=change)
+    assert "Nothing was ingested." not in body
+    assert "Labels before it were ingested" in body
+
+
 def test_daily_failure_summary(monkeypatch):
     """The failure email names the error, the Slurm log and has the traceback."""
     monkeypatch.setenv("SLURM_JOB_ID", "123")

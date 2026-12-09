@@ -110,10 +110,16 @@ def daily_summary(
     ]
 
     if schema_change:
+        ingested = (
+            "  Labels before it were ingested (see SUMMARY); the rest wait for the schema."
+            if record.labels
+            else "  Nothing was ingested."
+        )
         lines += [
             "",
             "SCHEMA CHANGE",
-            "  Nothing was ingested. The flag is set; daily runs and the aggregation",
+            ingested,
+            "  The flag is set; daily runs and the aggregation",
             "  stop until it's cleared. Add the schema, then clear the flag.",
             *(f"  {k}: {v}" for k, v in schema_change.items()),
         ]
