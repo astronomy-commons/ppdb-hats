@@ -99,20 +99,6 @@ def test_skipped_labels_are_not_ingested(tmp_path):
     assert state.ingested_labels() == {"a"}
 
 
-def write_catalog_files(collection_dir, file_name, pixels, catalog="dia_object"):
-    """Create empty files where a run would have written to each pixel of one catalog
-    in the collection, and return their paths."""
-    paths = []
-    for order, pixel in pixels:
-        path = (
-            collection_dir / catalog / "dataset" / f"Norder={order}" / "Dir=0" / f"Npix={pixel}" / file_name
-        )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-        paths.append(path)
-    return paths
-
-
 def test_append_run_leaves_no_temp_file(tmp_path):
     """The log is replaced atomically, so only the log itself is left in the state directory."""
     state = PipelineState(tmp_path)
@@ -121,79 +107,13 @@ def test_append_run_leaves_no_temp_file(tmp_path):
     assert [p.name for p in tmp_path.iterdir()] == ["ingested.jsonl"]
 
 
-def test_reingest_runs_deletes_files_and_log_lines(tmp_path):
-    """Only the chosen runs' files and log lines go; other runs and runs that wrote nothing are fine."""
-    state = PipelineState(tmp_path / "state")
-    catalog = tmp_path / "catalog"
-    r1_files = write_catalog_files(catalog, "r1.parquet", [(1, 10), (2, 50)])
-    r2_files = write_catalog_files(catalog, "r2.parquet", [(1, 10)])
-    state.append_run(make_written_run("r1", ["a"]))
-    state.append_run(make_written_run("r2", ["b"]))
-    state.append_run(make_run("r3", skipped={"c": "corrupt"}))
-
-    removed = state.reingest_runs(catalog, ["r1", "r3"])
-
-    assert [r.run_id for r in removed] == ["r1", "r3"]
-    assert not any(p.exists() for p in r1_files)
-    assert all(p.exists() for p in r2_files)
-    assert state.ingested_labels() == {"b"}
-
-
-def test_reingest_deletes_files_in_every_catalog(tmp_path):
-    """A run writes to several catalogs (one per table), and all of its files go."""
-    state = PipelineState(tmp_path / "state")
-    collection = tmp_path / "collection"
-    r1_files = write_catalog_files(collection, "r1.parquet", [(1, 10)], catalog="dia_object")
-    r1_files += write_catalog_files(collection, "r1.parquet", [(2, 50)], catalog="dia_forced_source")
-    state.append_run(make_written_run("r1", ["a"]))
-
-    state.reingest_runs(collection, ["r1"])
-
-    assert not any(p.exists() for p in r1_files)
-    assert state.runs() == []
-
-
-def test_reingest_refuses_merged_runs(tmp_path):
-    """A run whose files are gone (e.g. merged by the aggregation) stops everything,
-    so other runs listed with it keep their files and log lines too."""
-    state = PipelineState(tmp_path / "state")
-    catalog = tmp_path / "catalog"
-    r1_files = write_catalog_files(catalog, "r1.parquet", [(1, 10)])
-    state.append_run(make_written_run("r1", ["a"]))
-    state.append_run(make_written_run("r2", ["b"]))
-
-    with pytest.raises(FileNotFoundError, match="r2"):
-        state.reingest_runs(catalog, ["r1", "r2"])
-
-    assert all(p.exists() for p in r1_files)
-    assert state.ingested_labels() == {"a", "b"}
-
-
-def test_reingest_missing_files_ok(tmp_path):
-    """With missing_files_ok, a run whose files are already gone is taken off the log,
-    e.g. to finish a call that stopped after deleting them."""
+def test_reingest_runs_not_implemented(tmp_path):
+    """reingest_runs is a stub until it checks each catalog; it must not touch the log."""
     state = PipelineState(tmp_path / "state")
     state.append_run(make_written_run("r1", ["a"]))
-    removed = state.reingest_runs(tmp_path / "catalog", ["r1"], missing_files_ok=True)
-    assert [r.run_id for r in removed] == ["r1"]
-    assert state.runs() == []
-
-
-def test_reingest_refuses_consolidated_runs(tmp_path):
-    """A consolidated run (the baseline) is refused even with missing_files_ok, since its
-    rows would stay in the catalog, so other runs listed with it are untouched too."""
-    state = PipelineState(tmp_path / "state")
-    catalog = tmp_path / "catalog"
-    consolidated = write_catalog_files(catalog, "Npix=10.parquet", [(1, 10)])
-    r2_files = write_catalog_files(catalog, "r2.parquet", [(1, 10)])
-    state.append_run(make_run("r1", ["a"], num_rows={"dia_source": 1}, consolidated=True))
-    state.append_run(make_written_run("r2", ["b"]))
-
-    with pytest.raises(ValueError, match="r1"):
-        state.reingest_runs(catalog, ["r1", "r2"], missing_files_ok=True)
-
-    assert all(p.exists() for p in consolidated + r2_files)
-    assert state.ingested_labels() == {"a", "b"}
+    with pytest.raises(NotImplementedError):
+        state.reingest_runs(tmp_path / "collection", ["r1"])
+    assert [r.run_id for r in state.runs()] == ["r1"]
 
 
 def test_mark_consolidated(tmp_path):
@@ -215,31 +135,6 @@ def test_run_record_reads_lines_without_consolidated():
     data = json.loads(make_run("r1").to_json())
     del data["consolidated"]
     assert RunRecord.from_json(json.dumps(data)).consolidated is False
-
-
-def test_reingest_unknown_run_changes_nothing(tmp_path):
-    """A typo in a run ID doesn't delete or remove the other runs listed with it."""
-    state = PipelineState(tmp_path / "state")
-    catalog = tmp_path / "catalog"
-    r1_files = write_catalog_files(catalog, "r1.parquet", [(1, 10)])
-    state.append_run(make_written_run("r1", ["a"]))
-    with pytest.raises(KeyError, match="nope"):
-        state.reingest_runs(catalog, ["r1", "nope"])
-    assert all(p.exists() for p in r1_files)
-    assert [r.run_id for r in state.runs()] == ["r1"]
-
-
-def test_reingest_refuses_while_locked(tmp_path):
-    """Re-ingesting while a daily run or the aggregation holds the lock fails and changes nothing."""
-    state = PipelineState(tmp_path / "state")
-    catalog = tmp_path / "catalog"
-    r1_files = write_catalog_files(catalog, "r1.parquet", [(1, 10)])
-    state.append_run(make_written_run("r1", ["a"]))
-    with state.lock("daily"), pytest.raises(LockHeldError):
-        state.reingest_runs(catalog, ["r1"])
-    assert all(p.exists() for p in r1_files)
-    assert [r.run_id for r in state.runs()] == ["r1"]
-    assert not state.lock_path.exists()
 
 
 def test_failing_labels_tracks_first_failure(tmp_path):

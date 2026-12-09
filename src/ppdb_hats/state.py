@@ -159,83 +159,29 @@ class PipelineState:
         write_atomic(self.log_path, "".join(r.to_json() + "\n" for r in [*runs, record]))
 
     def reingest_runs(self, collection_dir, run_ids, missing_files_ok: bool = False) -> list[RunRecord]:
-        """Delete the catalog files that runs wrote and take the runs off the log.
+        """Delete the catalog files that runs wrote and take the runs off the log,
+        so the next daily run ingests their landing batches again.
 
-        The next daily run then ingests their landing batches again, into new
-        files named by its own run ID. Use this to redo runs that wrote bad
-        data, e.g. after fixing a bug in the transform.
-
-        Only use this before the aggregation has merged the runs' files into
-        the catalogs. After that, there are no separate files to delete, and
-        re-ingesting the batches would add their rows a second time.
-
-        Every run is checked before anything is deleted. Files are deleted
-        before the log is changed, so if this stops partway, the runs are
-        still in the log and nothing is ingested twice.
-
-        This takes the pipeline lock (as job ``"reingest"``), so it can't run
-        while a daily run or the aggregation is writing the catalogs or the log.
-
-        Only the runs' parquet files are deleted. The catalogs' skymaps and
-        metadata (partition info, row counts) still count them until the next
-        daily run, which rebuilds both from the files on disk. Users reading
-        the catalogs in between can see counts that are too high.
-
-        Parameters
-        ----------
-        collection_dir : str or path-like
-            The collection version the runs wrote to. Every catalog under it
-            is searched, so files the runs wrote to any table are deleted.
-        run_ids : iterable of str
-            IDs of the runs to redo.
-        missing_files_ok : bool
-            If True, runs with no files left are taken off the log anyway.
-            Use this only when you know the files were deleted rather than
-            merged, e.g. when an earlier call stopped after deleting them
-            but before changing the log.
-
-        Returns
-        -------
-        list[RunRecord]
-            The removed runs.
+        Not implemented yet. This can't be a direct port of alert-archive's
+        version, which had one catalog, since a run here writes to several catalogs
+        (dia_object, dia_source, dia_forcedSource), and they can theoretically get
+        out of step, e.g. if the aggregation merges one catalog's files and stops
+        before the next. Checking for the run's files across the whole
+        collection would then delete the unmerged ones and re-ingest rows
+        that are already merged. The check has to be per catalog, and the
+        order the aggregation merges and marks runs in has to be settled first.
 
         Raises
         ------
-        KeyError
-            If any of the IDs isn't in the log. Nothing is deleted or removed then.
-        ValueError
-            If any of the runs is :attr:`~RunRecord.consolidated`, even with
-            ``missing_files_ok``. Its rows can't be deleted separately, so
-            re-ingesting would add them a second time. Nothing is deleted or removed then.
-        FileNotFoundError
-            If a run that wrote files has none left under ``collection_dir``,
-            most likely because the aggregation merged them, and
-            ``missing_files_ok`` is False. Nothing is deleted or removed then.
-        LockHeldError
-            If another job holds the pipeline lock. Nothing is deleted or removed then.
+        NotImplementedError
+            Always.
         """
-        collection_dir = Path(collection_dir)
-        with self.lock("reingest"):
-            runs = self._find_runs(run_ids)
-            consolidated = [r.run_id for r in runs if r.consolidated]
-            if consolidated:
-                raise ValueError(
-                    f"runs {consolidated} are consolidated into Npix=*.parquet files, so their "
-                    "rows can't be deleted separately and re-ingesting would add them a second time"
-                )
-            files = {
-                r.run_id: list(collection_dir.glob(f"**/Npix=*/{r.file_name}")) for r in runs if r.file_name
-            }
-            merged = [run_id for run_id, paths in files.items() if not paths]
-            if merged and not missing_files_ok:
-                raise FileNotFoundError(
-                    f"no Npix=*/<file> files in {collection_dir} for runs {merged}. If the "
-                    "aggregation merged them, re-ingesting would add their rows a second time. "
-                    "If you know they were deleted instead, pass missing_files_ok=True."
-                )
-            for path in (p for paths in files.values() for p in paths):
-                path.unlink()
-            return self._remove_runs(r.run_id for r in runs)
+        # TODO: implement once the aggregation exists; see the ppdb-hats issue on reingest_runs.
+        # Until then, redo a run by hand: delete its <run_id>.parquet files in every catalog and
+        # remove its line from ingested.jsonl, holding the pipeline lock.
+        raise NotImplementedError(
+            "reingest_runs needs to check each catalog a run wrote to; see its docstring"
+        )
 
     def _remove_runs(self, run_ids) -> list[RunRecord]:
         """Take runs off the ingested log, so the next daily run ingests their batches again.
