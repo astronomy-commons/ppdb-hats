@@ -51,6 +51,16 @@ def test_send_email_fails_loudly(tmp_path):
         send_email("hello", "body", [])
 
 
+def test_send_email_failure_includes_stderr(tmp_path):
+    """When mail fails, what it printed to stderr is attached to the error, so the job log says why."""
+    failing_mail = tmp_path / "mail"
+    failing_mail.write_text("#!/bin/sh\necho 'cannot connect to relay' >&2\nexit 1\n")
+    failing_mail.chmod(0o755)
+    with pytest.raises(subprocess.CalledProcessError) as excinfo:
+        send_email("hello", "body", ["a@x.org"], mail_command=str(failing_mail))
+    assert any("cannot connect to relay" in note for note in excinfo.value.__notes__)
+
+
 def test_daily_summary_ok():
     """A clean run says OK and lists the rows per catalog, with no problem sections."""
     record = RunRecord(

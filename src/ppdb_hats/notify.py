@@ -56,14 +56,21 @@ def send_email(subject: str, body: str, recipients=DEFAULT_RECIPIENTS, mail_comm
     """
     if not recipients:
         raise ValueError("no email recipients")
-    subprocess.run(
-        [mail_command, "-s", f"{SUBJECT_PREFIX} {subject}", *recipients],
-        input=body,
-        text=True,
-        check=True,
-        capture_output=True,
-        env={**os.environ, "LC_ALL": "C.UTF-8"},
-    )
+    try:
+        subprocess.run(
+            [mail_command, "-s", f"{SUBJECT_PREFIX} {subject}", *recipients],
+            input=body,
+            text=True,
+            check=True,
+            capture_output=True,
+            env={**os.environ, "LC_ALL": "C.UTF-8"},
+        )
+    except subprocess.CalledProcessError as exc:
+        # Output is captured so a successful send doesn't clutter the job log. On failure, attach
+        # mail's stderr to the error, since CalledProcessError's message only gives the exit status.
+        if exc.stderr:
+            exc.add_note(f"{mail_command} stderr: {exc.stderr.strip()}")
+        raise
 
 
 def daily_summary(
