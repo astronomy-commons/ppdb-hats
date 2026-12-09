@@ -171,8 +171,10 @@ def daily_failure_summary(exc: BaseException) -> tuple[str, str]:
     subject = f"{PROBLEM_MARK} daily: FAILED, {type(exc).__name__}"
     lines = [
         f"The daily run stopped with an error: {type(exc).__name__}: {exc}",
-        "Nothing it ingested was logged, so the next run ingests those labels again",
-        "and deletes any files this run left in the catalogs.",
+        "Nothing it ingested was logged, so the next run ingests those labels again.",
+        "Orphan files aren't cleaned up automatically yet: before the next run, delete any",
+        "<run_id>.parquet files this run wrote in the catalogs (and margins), or their rows",
+        "will be duplicated.",
     ]
     if job_id := os.environ.get("SLURM_JOB_ID"):
         lines.append(f"Slurm job {job_id}; log: ppdb-hats-daily-{job_id}.log")
