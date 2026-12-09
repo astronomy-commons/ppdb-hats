@@ -345,8 +345,13 @@ class PipelineState:
         try:
             fd = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
+            # The holder may not have written its details yet, or may release the lock before we read it.
+            try:
+                held_by = self.lock_path.read_text().strip() or "a job that hasn't recorded itself yet"
+            except OSError:
+                held_by = "a job that just released it"
             raise LockHeldError(
-                f"{self.lock_path} is held by {self.lock_path.read_text().strip()}. "
+                f"{self.lock_path} is held by {held_by}. "
                 "If that job is no longer running, delete the file."
             ) from None
         try:
