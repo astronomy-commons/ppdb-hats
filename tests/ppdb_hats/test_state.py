@@ -4,7 +4,6 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
-
 from ppdb_hats.state import LockHeldError, PipelineState, RunRecord, new_run_id
 
 

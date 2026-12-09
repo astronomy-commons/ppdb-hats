@@ -1,7 +1,6 @@
 import subprocess
 
 import pytest
-
 from ppdb_hats.notify import (
     OK_MARK,
     PROBLEM_MARK,
