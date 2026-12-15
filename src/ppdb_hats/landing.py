@@ -18,7 +18,7 @@ Every input adapter (TAP now, direct PPDB dumps later) writes new rows into
 - Each table directory holds only rows that are new or changed since the
   previous label, in any number of parquet files with any names. A table with
   no new rows may have no directory.
-- Missing values are real parquet nulls, never fill values (e.g. no astropy
+- Missing values are parquet nulls and never fill values (e.g. no astropy
   ``<col>.mask`` columns).
 - ``manifest.json`` (see :class:`Manifest`) is written last, atomically. A
   label without one is still being written, or its adapter failed, and the
