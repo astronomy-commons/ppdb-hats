@@ -1,4 +1,5 @@
 import re
+import signal
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -14,7 +15,16 @@ from ppdb_hats.landing import (
     read_manifest,
     write_manifest,
 )
-from ppdb_hats.tap import count_new, drop_already_landed, main, pull, to_arrow, watermarks, write_table
+from ppdb_hats.tap import (
+    _exit_on_sigterm,
+    count_new,
+    drop_already_landed,
+    main,
+    pull,
+    to_arrow,
+    watermarks,
+    write_table,
+)
 
 
 class FakeResult:
@@ -206,3 +216,23 @@ def test_main_parses_since(tmp_path, monkeypatch):
     assert read_manifest(tmp_path / label).row_counts == dict.fromkeys(TABLES, 2)
     with pytest.raises(SystemExit):
         main(["--landing-dir", str(tmp_path), "--since", "DiaSources=2.0"])
+
+
+def test_sigterm_cleans_up(tmp_path, monkeypatch):
+    """main turns SIGTERM into SystemExit, and a pull interrupted that way leaves no files."""
+    handlers = {}
+    monkeypatch.setattr("ppdb_hats.tap.signal.signal", lambda sig, handler: handlers.update({sig: handler}))
+    monkeypatch.setattr("ppdb_hats.tap.make_service", lambda: FakeService(ppdb_tables()))
+    main(["--landing-dir", str(tmp_path / "other"), "--check", *(f"--since={t}=0" for t in TABLES)])
+    assert handlers[signal.SIGTERM] is _exit_on_sigterm
+
+    class TerminatedService(FakeService):
+        def run_async(self, query, maxrec=None):
+            """Get "SIGTERM" mid-query."""
+            _exit_on_sigterm(signal.SIGTERM, None)
+
+    landing = tmp_path / "landing"
+    with pytest.raises(SystemExit) as exit_info:
+        pull(TerminatedService(ppdb_tables()), landing, since=ALL_FROM_START, label="L1")
+    assert exit_info.value.code == 143
+    assert list(landing.iterdir()) == []

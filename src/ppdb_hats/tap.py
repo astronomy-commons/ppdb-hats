@@ -20,7 +20,10 @@ to the landing directory.
 
 A pull writes its label in a hidden ``.<label>.partial`` directory and renames
 it into place when every table is written, then writes the manifest. A failed
-pull removes its staging directory, so no partial label is left behind.
+pull removes its staging directory, so no partial label is left behind. From
+the command line that includes SIGTERM (``scancel``, Slurm's time limit or
+preemption), but not SIGKILL or a node crash: those leave a ``.partial``
+directory, which nothing reads.
 
 Usage (``RSP_TOKEN`` set)::
 
@@ -39,6 +42,7 @@ import argparse
 import logging
 import os
 import shutil
+import signal
 import time
 from pathlib import Path
 
@@ -337,6 +341,16 @@ def _parse_since(items, parser) -> dict[str, float]:
     return since
 
 
+def _exit_on_sigterm(signum, frame):
+    """Turn SIGTERM into :class:`SystemExit`, so cleanup code runs.
+
+    Python's default for SIGTERM is to exit at once, skipping ``except`` and
+    ``finally`` blocks. Slurm sends SIGTERM 30 s before SIGKILL when it cancels
+    a job, which is plenty for :func:`pull` to remove its staging directory.
+    """
+    raise SystemExit(128 + signum)
+
+
 def main(argv=None):
     """Command-line entry point; see the module docstring."""
     parser = argparse.ArgumentParser(
@@ -356,6 +370,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     since = _parse_since(args.since, parser)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    signal.signal(signal.SIGTERM, _exit_on_sigterm)
 
     svc = make_service()
     if args.check:
