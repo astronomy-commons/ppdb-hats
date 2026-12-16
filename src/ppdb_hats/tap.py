@@ -12,6 +12,16 @@ The watermark is the end of the table's ``time_range`` in the newest label
 that has rows for it. ``since`` replaces it by hand, e.g. for the first label
 or to re-pull rows PPDB loaded late, stamped before the watermark.
 
+``>=`` fetches the rows stamped exactly at the watermark again, since PPDB may
+have loaded more of them after the last pull. The pull drops every fetched row
+that's already in a complete label (same ID and time, see
+:data:`~ppdb_hats.landing.ID_COLUMNS`), so a label holds only rows that are new
+to the landing directory.
+
+A pull writes its label in a hidden ``.<label>.partial`` directory and renames
+it into place when every table is written, then writes the manifest. A failed
+pull removes its staging directory, so no partial label is left behind.
+
 Usage (``RSP_TOKEN`` set)::
 
     python -m ppdb_hats.tap --check                          # just count
@@ -28,6 +38,7 @@ Adapted from ``ppdb_update.py`` and ``ppdb_dump.py`` in the ``~/ppdb-tap`` stopg
 import argparse
 import logging
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -40,12 +51,14 @@ import requests
 
 from ppdb_hats.config import PathConfig
 from ppdb_hats.landing import (
+    ID_COLUMNS,
     TABLES,
     TIME_COLUMNS,
     Manifest,
     complete_labels,
     new_label,
     read_manifest,
+    table_files,
     write_manifest,
 )
 
@@ -118,6 +131,33 @@ def watermarks(landing_dir) -> dict[str, float | None]:
         if all(v is not None for v in result.values()):
             break
     return result
+
+
+def landed_keys(landing_dir, table: str, start: float) -> pa.Table:
+    """ID and time of every row of the table already landed at or after ``start``.
+
+    Reads only labels whose time range reaches ``start``: for a pull from the
+    watermark, that's the rows stamped exactly at it.
+    """
+    keys = [ID_COLUMNS[table], TIME_COLUMNS[table]]
+    files = []
+    for label in complete_labels(landing_dir):
+        label_range = read_manifest(Path(landing_dir) / label).time_range[table]
+        if label_range is not None and label_range[1] >= start:
+            files += table_files(Path(landing_dir) / label, table)
+    if not files:
+        return pa.table({k: pa.array([], pa.float64()) for k in keys})
+    return pq.read_table(files, columns=keys, filters=[(TIME_COLUMNS[table], ">=", start)])
+
+
+def drop_landed(rows: pa.Table, table: str, landed: pa.Table) -> pa.Table:
+    """The rows whose ID and time aren't in ``landed``, in their original order."""
+    if len(rows) == 0 or len(landed) == 0:
+        return rows
+    keys = [ID_COLUMNS[table], TIME_COLUMNS[table]]
+    numbered = rows.select(keys).append_column("_row", pa.array(np.arange(len(rows))))
+    keep = numbered.join(landed.select(keys).cast(numbered.select(keys).schema), keys, join_type="left anti")
+    return rows.take(np.sort(keep["_row"].to_numpy()))
 
 
 def new_rows_query(table: str, cols: list[str], watermark: float) -> str:
@@ -206,31 +246,45 @@ def pull(svc, landing_dir, since: dict[str, float] | None = None, label: str | N
 
     label = label or new_label()
     label_dir = landing_dir / label
-    label_dir.mkdir(parents=True)
-    row_counts, time_ranges = {}, {}
-    for table in TABLES:
-        logger.info("%s: %s >= %r", table, TIME_COLUMNS[table], starts[table])
-        rows = fetch(svc, table, starts[table])
-        write_table(rows, label_dir / table)
-        row_counts[table] = len(rows)
-        time_ranges[table] = time_range(rows, table)
-
-    manifest = Manifest(
-        label=label, schema_version=SCHEMA_VERSION, row_counts=row_counts, time_range=time_ranges
-    )
+    if label_dir.exists():
+        raise FileExistsError(f"label {label_dir} already exists")
+    staging = landing_dir / f".{label}.partial"
+    staging.mkdir(parents=True)
+    try:
+        row_counts, time_ranges = {}, {}
+        for table in TABLES:
+            logger.info("%s: %s >= %r", table, TIME_COLUMNS[table], starts[table])
+            fetched = fetch(svc, table, starts[table])
+            rows = drop_landed(fetched, table, landed_keys(landing_dir, table, starts[table]))
+            logger.info("%s: %d new rows (%d already landed)", table, len(rows), len(fetched) - len(rows))
+            write_table(rows, staging / table)
+            row_counts[table] = len(rows)
+            time_ranges[table] = time_range(rows, table)
+        manifest = Manifest(
+            label=label, schema_version=SCHEMA_VERSION, row_counts=row_counts, time_range=time_ranges
+        )
+        staging.rename(label_dir)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
     write_manifest(label_dir, manifest)
     return manifest
 
 
 def count_new(svc, landing_dir, since: dict[str, float] | None = None) -> dict[str, int]:
-    """Count each table's rows a :func:`pull` would fetch now, without writing anything."""
+    """Count each table's rows a :func:`pull` would write now, without writing anything.
+
+    The count is what TAP has at or after the watermark minus what's already
+    landed there, so it's off if PPDB deleted rows that are landed.
+    """
     starts = watermarks(landing_dir) | (since or {})
     counts = {}
     for table in TABLES:
         if starts[table] is None:
             raise ValueError(f"no previous label has rows for {table}; pass since= for it")
         q = f"SELECT COUNT(*) AS n FROM {SCHEMA}.{table} WHERE {TIME_COLUMNS[table]} >= {starts[table]!r}"
-        counts[table] = int(svc.run_async(q).to_table()["n"][0])
+        n = int(svc.run_async(q).to_table()["n"][0])
+        counts[table] = n - len(landed_keys(landing_dir, table, starts[table]))
     return counts
 
 
@@ -267,7 +321,7 @@ def main(argv=None):
     svc = make_service()
     if args.check:
         for table, n in count_new(svc, args.landing_dir, since).items():
-            print(f"{table:16s} {n:>11,} rows to pull")
+            print(f"{table:16s} {n:>11,} new rows")
         return
     manifest = pull(svc, args.landing_dir, since)
     print(f"Wrote {args.landing_dir / manifest.label}:")

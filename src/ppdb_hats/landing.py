@@ -49,6 +49,13 @@ TIME_COLUMNS = {
 }
 """Per table, the column :attr:`Manifest.time_range` covers: when PPDB wrote the row (MJD, TAI)."""
 
+ID_COLUMNS = {
+    "DiaObject": "diaObjectId",
+    "DiaSource": "diaSourceId",
+    "DiaForcedSource": "diaForcedSourceId",
+}
+"""Per table, the column identifying a row. With :data:`TIME_COLUMNS` it identifies one version of it."""
+
 
 @dataclass
 class Manifest:

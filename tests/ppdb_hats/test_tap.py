@@ -5,8 +5,16 @@ import pyarrow.parquet as pq
 import pytest
 from astropy.table import MaskedColumn, Table
 
-from ppdb_hats.landing import TABLES, TIME_COLUMNS, Manifest, complete_labels, read_manifest, write_manifest
-from ppdb_hats.tap import count_new, main, pull, to_arrow, watermarks, write_table
+from ppdb_hats.landing import (
+    ID_COLUMNS,
+    TABLES,
+    TIME_COLUMNS,
+    Manifest,
+    complete_labels,
+    read_manifest,
+    write_manifest,
+)
+from ppdb_hats.tap import count_new, drop_landed, main, pull, to_arrow, watermarks, write_table
 
 
 class FakeResult:
@@ -48,10 +56,9 @@ class FakeService:
 
 def ppdb_tables():
     """Three tiny PPDB tables, with times 1.0, 2.0, 3.0 and a masked flux in DiaSource."""
-    id_cols = {"DiaObject": "diaObjectId", "DiaSource": "diaSourceId", "DiaForcedSource": "diaForcedSourceId"}
     tables = {}
     for table in TABLES:
-        tables[table] = Table({id_cols[table]: [1, 2, 3], TIME_COLUMNS[table]: [1.0, 2.0, 3.0]})
+        tables[table] = Table({ID_COLUMNS[table]: [1, 2, 3], TIME_COLUMNS[table]: [1.0, 2.0, 3.0]})
     tables["DiaSource"]["psfFlux"] = MaskedColumn([10.0, 0.0, 30.0], mask=[False, True, False])
     return tables
 
@@ -87,14 +94,31 @@ def test_pull_writes_label(tmp_path):
     assert sources["psfFlux"].to_pylist() == [10.0, None, 30.0]
 
 
-def test_next_pull_starts_at_previous_watermark(tmp_path):
-    """The next pull starts where the last label's time range ended (>=, so the last row repeats)."""
+def test_next_pull_writes_only_new_rows(tmp_path):
+    """The next pull starts at the watermark and keeps only rows not landed yet.
+
+    Row 4 shares the watermark's time but PPDB loaded it after the first pull;
+    row 3 is fetched again by the >= and dropped.
+    """
     landing = tmp_path / "landing"
-    svc = FakeService(ppdb_tables())
+    tables = ppdb_tables()
+    svc = FakeService(tables)
     pull(svc, landing, since=ALL_FROM_START, label="L1")
-    manifest = pull(svc, landing, label="L2")
-    assert manifest.row_counts == dict.fromkeys(TABLES, 1)
-    assert manifest.time_range == dict.fromkeys(TABLES, (3.0, 3.0))
+    assert pull(svc, landing, label="L2").row_counts == dict.fromkeys(TABLES, 0)
+
+    tables["DiaSource"].add_row({"diaSourceId": 4, "timeProcessedMjdTai": 3.0, "psfFlux": 40.0})
+    manifest = pull(svc, landing, label="L3")
+    assert manifest.row_counts == {"DiaObject": 0, "DiaSource": 1, "DiaForcedSource": 0}
+    assert manifest.time_range["DiaSource"] == (3.0, 3.0)
+    assert pq.read_table(landing / "L3" / "DiaSource")["diaSourceId"].to_pylist() == [4]
+
+
+def test_drop_landed_keeps_new_versions():
+    """A row counts as landed only with the same ID and time: an updated DiaObject is new."""
+    rows = to_arrow(Table({"diaObjectId": [1, 2, 3], "validityStartMjdTai": [3.0, 3.0, 4.0]}))
+    landed = to_arrow(Table({"diaObjectId": [1, 3], "validityStartMjdTai": [3.0, 3.0]}))
+    kept = drop_landed(rows, "DiaObject", landed)
+    assert kept.to_pydict() == {"diaObjectId": [2, 3], "validityStartMjdTai": [3.0, 4.0]}
 
 
 def test_watermark_skips_labels_without_rows(tmp_path):
@@ -113,13 +137,21 @@ def test_watermark_skips_labels_without_rows(tmp_path):
     assert watermarks(landing) == {"DiaObject": 7.0, "DiaSource": 5.0, "DiaForcedSource": 5.0}
 
 
-def test_since_overrides_watermark(tmp_path):
-    """since replaces one table's watermark and leaves the others alone."""
+def test_since_repulls_late_rows(tmp_path):
+    """since re-pulls one table from an earlier time and keeps only the rows PPDB loaded late."""
     landing = tmp_path / "landing"
-    svc = FakeService(ppdb_tables())
+    tables = ppdb_tables()
+    svc = FakeService(tables)
     pull(svc, landing, since=ALL_FROM_START, label="L1")
+    tables["DiaSource"].add_row({"diaSourceId": 4, "timeProcessedMjdTai": 2.5, "psfFlux": 40.0})
+    assert count_new(svc, landing, since={"DiaSource": 2.0}) == {
+        "DiaObject": 0,
+        "DiaSource": 1,
+        "DiaForcedSource": 0,
+    }
     manifest = pull(svc, landing, since={"DiaSource": 2.0}, label="L2")
-    assert manifest.row_counts == {"DiaObject": 1, "DiaSource": 2, "DiaForcedSource": 1}
+    assert manifest.row_counts == {"DiaObject": 0, "DiaSource": 1, "DiaForcedSource": 0}
+    assert manifest.time_range["DiaSource"] == (2.5, 2.5)
 
 
 def test_empty_table_writes_no_files(tmp_path):
@@ -133,11 +165,21 @@ def test_empty_table_writes_no_files(tmp_path):
     assert not (landing / "L1" / "DiaObject").exists()
 
 
-def test_row_limit_fails_loudly(tmp_path):
-    """A result cut off at the service's row limit raises rather than silently losing rows."""
+def test_failed_pull_leaves_nothing(tmp_path):
+    """A failed pull (here: cut off at the row limit) raises and leaves no files behind."""
+    landing = tmp_path / "landing"
     with pytest.raises(RuntimeError, match="row limit"):
-        pull(FakeService(ppdb_tables(), hardlimit=2), tmp_path / "landing", since=ALL_FROM_START, label="L1")
-    assert complete_labels(tmp_path / "landing") == []
+        pull(FakeService(ppdb_tables(), hardlimit=2), landing, since=ALL_FROM_START, label="L1")
+    assert list(landing.iterdir()) == []
+
+
+def test_pull_refuses_existing_label(tmp_path):
+    """A label is never written twice."""
+    landing = tmp_path / "landing"
+    svc = FakeService(ppdb_tables())
+    pull(svc, landing, since=ALL_FROM_START, label="L1")
+    with pytest.raises(FileExistsError):
+        pull(svc, landing, label="L1")
 
 
 def test_write_table_splits_into_parts(tmp_path):
