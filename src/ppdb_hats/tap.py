@@ -138,6 +138,23 @@ def landed_keys(landing_dir, table: str, start: float) -> pa.Table:
 
     Reads only labels whose time range reaches ``start``: for a pull from the
     watermark, that's the rows stamped exactly at it.
+
+    Parameters
+    ----------
+    landing_dir : str or path-like
+        The landing directory. Only complete labels are read.
+    table : str
+        One of :data:`~ppdb_hats.landing.TABLES`.
+    start : float
+        Earliest time (MJD) to include, compared to the table's
+        :data:`~ppdb_hats.landing.TIME_COLUMNS` column.
+
+    Returns
+    -------
+    pyarrow.Table
+        The table's :data:`~ppdb_hats.landing.ID_COLUMNS` and
+        :data:`~ppdb_hats.landing.TIME_COLUMNS` columns, one row per landed
+        row. Empty if nothing is landed at or after ``start``.
     """
     keys = [ID_COLUMNS[table], TIME_COLUMNS[table]]
     files = []
@@ -150,13 +167,35 @@ def landed_keys(landing_dir, table: str, start: float) -> pa.Table:
     return pq.read_table(files, columns=keys, filters=[(TIME_COLUMNS[table], ">=", start)])
 
 
-def drop_landed(rows: pa.Table, table: str, landed: pa.Table) -> pa.Table:
-    """The rows whose ID and time aren't in ``landed``, in their original order."""
-    if len(rows) == 0 or len(landed) == 0:
+def drop_already_landed(rows: pa.Table, table: str, landed_keys: pa.Table) -> pa.Table:
+    """Drop the rows that are already in a complete label.
+
+    A row counts as landed when a row of ``landed_keys`` has the same ID and
+    time (:data:`~ppdb_hats.landing.ID_COLUMNS` and
+    :data:`~ppdb_hats.landing.TIME_COLUMNS`), so a DiaObject PPDB rewrote with
+    a new ``validityStartMjdTai`` is kept. Repeats within ``rows`` aren't removed.
+
+    Parameters
+    ----------
+    rows : pyarrow.Table
+        Rows of the table just fetched from TAP.
+    table : str
+        One of :data:`~ppdb_hats.landing.TABLES`.
+    landed_keys : pyarrow.Table
+        ID and time of the rows already landed, as from :func:`landed_keys`.
+
+    Returns
+    -------
+    pyarrow.Table
+        The rows not already landed, in their original order.
+    """
+    if len(rows) == 0 or len(landed_keys) == 0:
         return rows
     keys = [ID_COLUMNS[table], TIME_COLUMNS[table]]
     numbered = rows.select(keys).append_column("_row", pa.array(np.arange(len(rows))))
-    keep = numbered.join(landed.select(keys).cast(numbered.select(keys).schema), keys, join_type="left anti")
+    keep = numbered.join(
+        landed_keys.select(keys).cast(numbered.select(keys).schema), keys, join_type="left anti"
+    )
     return rows.take(np.sort(keep["_row"].to_numpy()))
 
 
@@ -255,7 +294,7 @@ def pull(svc, landing_dir, since: dict[str, float] | None = None, label: str | N
         for table in TABLES:
             logger.info("%s: %s >= %r", table, TIME_COLUMNS[table], starts[table])
             fetched = fetch(svc, table, starts[table])
-            rows = drop_landed(fetched, table, landed_keys(landing_dir, table, starts[table]))
+            rows = drop_already_landed(fetched, table, landed_keys(landing_dir, table, starts[table]))
             logger.info("%s: %d new rows (%d already landed)", table, len(rows), len(fetched) - len(rows))
             write_table(rows, staging / table)
             row_counts[table] = len(rows)

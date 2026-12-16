@@ -14,7 +14,7 @@ from ppdb_hats.landing import (
     read_manifest,
     write_manifest,
 )
-from ppdb_hats.tap import count_new, drop_landed, main, pull, to_arrow, watermarks, write_table
+from ppdb_hats.tap import count_new, drop_already_landed, main, pull, to_arrow, watermarks, write_table
 
 
 class FakeResult:
@@ -113,11 +113,11 @@ def test_next_pull_writes_only_new_rows(tmp_path):
     assert pq.read_table(landing / "L3" / "DiaSource")["diaSourceId"].to_pylist() == [4]
 
 
-def test_drop_landed_keeps_new_versions():
+def test_drop_already_landed_keeps_new_versions():
     """A row counts as landed only with the same ID and time: an updated DiaObject is new."""
     rows = to_arrow(Table({"diaObjectId": [1, 2, 3], "validityStartMjdTai": [3.0, 3.0, 4.0]}))
     landed = to_arrow(Table({"diaObjectId": [1, 3], "validityStartMjdTai": [3.0, 3.0]}))
-    kept = drop_landed(rows, "DiaObject", landed)
+    kept = drop_already_landed(rows, "DiaObject", landed)
     assert kept.to_pydict() == {"diaObjectId": [2, 3], "validityStartMjdTai": [3.0, 4.0]}
 
 
