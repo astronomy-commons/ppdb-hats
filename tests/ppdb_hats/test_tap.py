@@ -5,8 +5,6 @@ import numpy as np
 import pyarrow.parquet as pq
 import pytest
 from astropy.table import MaskedColumn, Table
-from pyvo.dal import DALServiceError
-
 from ppdb_hats.landing import (
     ID_COLUMNS,
     TABLES,
@@ -28,6 +26,7 @@ from ppdb_hats.tap import (
     watermarks,
     write_table,
 )
+from pyvo.dal import DALServiceError
 
 
 class FakeResult:
