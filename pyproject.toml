@@ -21,6 +21,7 @@ dependencies = [
     "hats",
     "hats-import",
     "lsst-resources",
+    "pyvo", # TAP adapter (also brings astropy and requests)
 ]
 
 [project.scripts]
