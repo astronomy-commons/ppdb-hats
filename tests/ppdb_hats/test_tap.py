@@ -5,6 +5,7 @@ import numpy as np
 import pyarrow.parquet as pq
 import pytest
 from astropy.table import MaskedColumn, Table
+from pyvo.dal import DALServiceError
 
 from ppdb_hats.landing import (
     ID_COLUMNS,
@@ -16,10 +17,12 @@ from ppdb_hats.landing import (
     write_manifest,
 )
 from ppdb_hats.tap import (
+    TokenError,
     _exit_on_sigterm,
     count_new,
     drop_already_landed,
     main,
+    make_service,
     pull,
     to_arrow,
     watermarks,
@@ -236,3 +239,54 @@ def test_sigterm_cleans_up(tmp_path, monkeypatch):
         pull(TerminatedService(ppdb_tables()), landing, since=ALL_FROM_START, label="L1")
     assert exit_info.value.code == 143
     assert list(landing.iterdir()) == []
+
+
+class CheckedService:
+    """Stands in for pyvo's TAPService in make_service, answering the token check with ``error``."""
+
+    error = None
+
+    def __init__(self, url, session):
+        self.session = session
+
+    def run_sync(self, query):
+        """Answer the token check."""
+        if self.error:
+            raise self.error
+
+
+@pytest.mark.parametrize("token", [None, "", "  "])
+def test_missing_token(monkeypatch, token):
+    """An unset or blank RSP_TOKEN fails with a clear message."""
+    if token is None:
+        monkeypatch.delenv("RSP_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("RSP_TOKEN", token)
+    with pytest.raises(TokenError, match="isn't set"):
+        make_service()
+
+
+def test_token_sent(monkeypatch):
+    """A good token goes into the session's Authorization header."""
+    monkeypatch.setenv("RSP_TOKEN", "abc\n")
+    monkeypatch.setattr("ppdb_hats.tap.pyvo.dal.TAPService", CheckedService)
+    assert make_service().session.headers["Authorization"] == "Bearer abc"
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_rejected_token(monkeypatch, code):
+    """A 401 or 403 on the token check becomes a TokenError."""
+    monkeypatch.setenv("RSP_TOKEN", "abc")
+    monkeypatch.setattr(CheckedService, "error", DALServiceError("nope", code))
+    monkeypatch.setattr("ppdb_hats.tap.pyvo.dal.TAPService", CheckedService)
+    with pytest.raises(TokenError, match=f"HTTP {code}"):
+        make_service()
+
+
+def test_other_service_errors_pass_through(monkeypatch):
+    """Errors that aren't about the token keep their own type."""
+    monkeypatch.setenv("RSP_TOKEN", "abc")
+    monkeypatch.setattr(CheckedService, "error", DALServiceError("down", 503))
+    monkeypatch.setattr("ppdb_hats.tap.pyvo.dal.TAPService", CheckedService)
+    with pytest.raises(DALServiceError, match="down"):
+        make_service()

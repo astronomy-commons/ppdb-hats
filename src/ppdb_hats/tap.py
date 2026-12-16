@@ -25,7 +25,7 @@ the command line that includes SIGTERM (``scancel``, Slurm's time limit or
 preemption), but not SIGKILL or a node crash: those leave a ``.partial``
 directory, which nothing reads.
 
-Usage (``RSP_TOKEN`` set)::
+Usage (``RSP_TOKEN`` set to a data-int token with the ``read:tap`` scope)::
 
     python -m ppdb_hats.tap --check                          # just count
     python -u -m ppdb_hats.tap                               # write a new label
@@ -81,11 +81,48 @@ ROWS_PER_FILE = 5_000_000
 """Most rows per parquet file. Bigger pulls are split into numbered ``part-<NNNNNN>.parquet`` files."""
 
 
+class TokenError(RuntimeError):
+    """``RSP_TOKEN`` is missing, or the TAP service rejected it."""
+
+
 def make_service(url: str = TAP_URL) -> pyvo.dal.TAPService:
-    """Connect to the TAP service with the bearer token in ``RSP_TOKEN``."""
+    """Connect to the TAP service with the bearer token in ``RSP_TOKEN``, and check the token.
+
+    The check is one tiny query, so a bad token fails here, before a pull
+    stages anything.
+
+    Parameters
+    ----------
+    url : str
+        The TAP service's URL.
+
+    Returns
+    -------
+    pyvo.dal.TAPService
+        The service, sending the token with every request.
+
+    Raises
+    ------
+    TokenError
+        If ``RSP_TOKEN`` isn't set or is empty, or the service answers the
+        check with 401 (token invalid or expired) or 403 (token lacks the
+        ``read:tap`` scope).
+    """
+    token = os.environ.get("RSP_TOKEN", "").strip()
+    if not token:
+        raise TokenError("RSP_TOKEN isn't set; export a data-int token with the read:tap scope")
     session = requests.Session()
-    session.headers["Authorization"] = f"Bearer {os.environ['RSP_TOKEN']}"
-    return pyvo.dal.TAPService(url, session=session)
+    session.headers["Authorization"] = f"Bearer {token}"
+    svc = pyvo.dal.TAPService(url, session=session)
+    try:
+        svc.run_sync("SELECT TOP 1 table_name FROM TAP_SCHEMA.tables")
+    except pyvo.dal.DALServiceError as e:
+        if e.code in (401, 403):
+            raise TokenError(
+                f"{url} rejected RSP_TOKEN (HTTP {e.code}): it may have expired, or lack the read:tap scope"
+            ) from e
+        raise
+    return svc
 
 
 def column_list(svc, table: str) -> list[str]:
